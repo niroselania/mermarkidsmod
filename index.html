@@ -167,7 +167,21 @@
     .legend b { margin-left: auto; padding-left: 10px; }
 
     /* pending list */
-    .debt-list { display: grid; }
+    .debt-list { display: grid; max-height: 440px; overflow-y: auto; scrollbar-width: thin; }
+    .debt-total { display: flex; justify-content: space-between; padding: 10px 18px; background: var(--danger-bg); color: var(--danger); font-weight: 700; font-size: 13px; border-top: 1px solid var(--line); }
+    .clickable { cursor: pointer; transition: color .2s; }
+    .clickable:hover { color: var(--brand-strong); text-decoration: underline; text-underline-offset: 4px; }
+    .count-badge { font-family: var(--font-body); font-size: 12px; background: var(--danger-bg); color: var(--danger); border-radius: 999px; padding: 2px 9px; }
+    .count-badge:empty { display: none; }
+    .debt-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+    .mini-seg { display: inline-flex; background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 3px; }
+    .mini-seg button { border: 0; background: none; padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer; transition: all .2s; }
+    .mini-seg button.active { background: var(--surface); color: var(--brand-dark); box-shadow: 0 2px 6px rgba(110,84,70,.15); }
+    .link-btn { border: 0; background: none; color: var(--brand-strong); font-weight: 700; font-size: 12.5px; cursor: pointer; padding: 4px; }
+    .link-btn:hover { text-decoration: underline; }
+    .age { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 2px 8px; white-space: nowrap; background: var(--surface-2); color: var(--muted); }
+    .age.warn { background: var(--st-pendiente-bg); color: var(--st-pendiente); }
+    .age.late { background: var(--danger-bg); color: var(--danger); }
     .debt-item { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--line); transition: background .2s; }
     .debt-item:last-child { border-bottom: 0; }
     .debt-item:hover { background: var(--surface-2); }
@@ -356,6 +370,8 @@
       .slogan { font-size: 12px; }
       .debt-item { padding: 12px; gap: 10px; }
       .debt-item [data-action="edit-order"] { display: none; }
+      .panel-head { flex-wrap: wrap; }
+      .debt-tools { width: 100%; justify-content: space-between; }
       .debt-item .amount { font-size: 13px; }
       .debt-item .info small { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
       .ocard-head .order-no + .muted { display: block; }
@@ -482,8 +498,17 @@
 
       <div class="grid-2">
         <div class="panel">
-          <div class="panel-head"><h2><svg class="icon"><use href="#i-clock"/></svg>Saldos pendientes</h2><span class="hint" id="debtHint"></span></div>
-          <div class="debt-list" id="debtList"></div>
+          <div class="panel-head">
+            <h2 class="clickable" data-action="show-debts" title="Ver todos los pedidos con saldo"><svg class="icon"><use href="#i-clock"/></svg>Saldos pendientes <span class="count-badge" id="debtHint"></span></h2>
+            <div class="debt-tools">
+              <div class="mini-seg" role="group" aria-label="Ordenar saldos">
+                <button type="button" class="active" data-action="debt-sort" data-sort="old">Más antiguos</button>
+                <button type="button" data-action="debt-sort" data-sort="amount">Mayor monto</button>
+              </div>
+              <button class="link-btn" type="button" data-action="show-debts">Ver todos →</button>
+            </div>
+          </div>
+          <div id="debtList"></div>
         </div>
         <div class="panel">
           <div class="panel-head"><h2><svg class="icon"><use href="#i-wallet"/></svg>Cobrado por cuenta</h2></div>
@@ -658,7 +683,7 @@
 
     // ------------------------------------------------------------ state
     let state = { orders: [], expenses: [] };
-    const ui = { tab: "panel", search: "", month: "", status: "", pendingOnly: false, highlight: null, drawer: null, editing: null };
+    const ui = { debtSort: "old", tab: "panel", search: "", month: "", status: "", pendingOnly: false, highlight: null, drawer: null, editing: null };
     const pendingDeletes = new Map(); // key -> {kind,id,timer}
 
     // ------------------------------------------------------------ api
@@ -872,21 +897,35 @@
       animateBars($("accountChart"));
     }
 
+    function daysSince(iso) { return Math.max(0, Math.round((parseISO(todayISO()) - parseISO(iso)) / 86400000)); }
+    function ageBadge(iso) {
+      const d = daysSince(iso);
+      const cls = d > 30 ? "late" : d > 15 ? "warn" : "";
+      const text = d === 0 ? "hoy" : d === 1 ? "hace 1 día" : `hace ${d} días`;
+      return `<span class="age ${cls}" title="Pedido del ${fmtDate(iso)}">${text}</span>`;
+    }
     function renderDebts(orders) {
-      const debts = orders.filter(o => o.pending > 0).sort((a, b) => b.pending - a.pending);
-      $("debtHint").textContent = debts.length ? `${debts.length} en total` : "";
-      $("debtList").innerHTML = debts.length ? debts.slice(0, 6).map(o => {
+      const debts = orders.filter(o => o.pending > 0).sort((a, b) => ui.debtSort === "amount"
+        ? b.pending - a.pending
+        : String(a.date).localeCompare(String(b.date)) || a.orderNumber - b.orderNumber);
+      $("debtHint").textContent = debts.length || "";
+      document.querySelectorAll('[data-action="debt-sort"]').forEach(b => b.classList.toggle("active", b.dataset.sort === ui.debtSort));
+      const totalDebt = debts.reduce((a, o) => a + o.pending, 0);
+      $("debtList").innerHTML = debts.length ? `<div class="debt-list">` + debts.map(o => {
         const wa = waLink(o);
         return `<div class="debt-item"><div class="avatar">${escapeHtml(initials(o.customer))}</div>
-          <div class="info"><strong>${escapeHtml(o.customer)}</strong><small>#${o.orderNumber} · ${statusPill(o.orderStatus)}</small></div>
+          <div class="info"><strong>${escapeHtml(o.customer)}</strong><small>#${o.orderNumber} · ${ageBadge(o.date)} ${statusPill(o.orderStatus)}</small></div>
           <div class="amount">${money.format(o.pending)}</div>
           ${wa ? `<a class="icon-btn wa" href="${wa}" target="_blank" rel="noopener" title="Recordar por WhatsApp">${icon("wa")}</a>` : ""}
           <button class="icon-btn" type="button" data-action="edit-order" data-id="${o.id}" title="Registrar cobro">${icon("cash")}</button></div>`;
-      }).join("") : `<div class="empty">${icon("check")}¡No hay saldos pendientes!</div>`;
+      }).join("") + `</div><div class="debt-total"><span>${debts.length} pedido${debts.length > 1 ? "s" : ""} con saldo</span><span>${money.format(totalDebt)}</span>` : `<div class="empty">${icon("check")}¡No hay saldos pendientes!</div>`;
     }
 
     // ------------------------------------------------------------ render: lists
     function renderOrders(orders) {
+      if (ui.pendingOnly && ui.ordersSort) {
+        orders = [...orders].sort((a, b) => ui.ordersSort === "amount" ? b.pending - a.pending : String(a.date).localeCompare(String(b.date)) || a.orderNumber - b.orderNumber);
+      }
       $("ordersBody").innerHTML = orders.map(o => `
         <tr class="${flashClass("order", o.id)}" data-row="orders:${o.id}">
           <td class="order-no">#${escapeHtml(o.orderNumber)}</td>
@@ -1369,6 +1408,11 @@
         case "export-expenses": exportCsv("expenses"); break;
         case "backup": downloadBackup(); break;
         case "logout": logout(); break;
+        case "debt-sort": ui.debtSort = target.dataset.sort; render(); break;
+        case "show-debts":
+          ui.pendingOnly = true; ui.status = "";
+          $("pendingOnly").checked = true; $("statusFilter").value = "";
+          ui.ordersSort = ui.debtSort; render(); setTab("pedidos"); window.scrollTo({ top: 0, behavior: "smooth" }); break;
       }
     });
     $("menuBtn").addEventListener("click", () => $("menu").classList.toggle("hidden"));
@@ -1394,9 +1438,9 @@
     });
     $("monthFilter").addEventListener("change", e => { ui.month = e.target.value; render(); });
     $("statusFilter").addEventListener("change", e => { ui.status = e.target.value; render(); });
-    $("pendingOnly").addEventListener("change", e => { ui.pendingOnly = e.target.checked; render(); });
+    $("pendingOnly").addEventListener("change", e => { ui.pendingOnly = e.target.checked; if (!ui.pendingOnly) ui.ordersSort = null; render(); });
     $("clearFilters").addEventListener("click", () => {
-      Object.assign(ui, { search: "", month: "", status: "", pendingOnly: false });
+      Object.assign(ui, { search: "", month: "", status: "", pendingOnly: false, ordersSort: null });
       $("searchInput").value = ""; $("statusFilter").value = ""; $("pendingOnly").checked = false; render();
     });
     document.addEventListener("change", e => { if (e.target.matches('select[data-action="move-status"]')) changeStatus(e.target.dataset.id, e.target.value); });
