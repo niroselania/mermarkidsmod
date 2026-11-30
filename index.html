@@ -168,6 +168,14 @@
 
     /* pending list */
     .debt-list { display: grid; max-height: 440px; overflow-y: auto; scrollbar-width: thin; }
+    .mini-accounts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .mini-accounts .acard { box-shadow: none; padding: 16px; transition: transform .2s, box-shadow .2s; }
+    .mini-accounts .acard:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
+    .panel:has(#accountsTotal) { display: flex; flex-direction: column; }
+    .panel:has(#accountsTotal) .panel-body { flex: 1; }
+    .accounts-total { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 12px 18px; background: var(--surface-2); border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+    .accounts-total b { color: var(--ink); font-variant-numeric: tabular-nums; }
+    .accounts-total .big b { color: var(--brand-dark); font-size: 15px; }
     .debt-total { display: flex; justify-content: space-between; padding: 10px 18px; background: var(--danger-bg); color: var(--danger); font-weight: 700; font-size: 13px; border-top: 1px solid var(--line); }
     .clickable { cursor: pointer; transition: color .2s; }
     .clickable:hover { color: var(--brand-strong); text-decoration: underline; text-underline-offset: 4px; }
@@ -359,6 +367,9 @@
       .orders-table, .expenses-table { display: none; }
       .cards { display: grid; }
       .account-cards { grid-template-columns: 1fr; }
+      .mini-accounts { grid-template-columns: 1fr 1fr; gap: 8px; }
+      .mini-accounts .acard { padding: 12px; }
+      .mini-accounts .acard .saldo { font-size: 18px; }
       .board { grid-template-columns: repeat(4, 82vw); scroll-snap-type: x mandatory; }
       .column { scroll-snap-align: start; }
       .donut-wrap { flex-direction: column; align-items: stretch; }
@@ -511,8 +522,12 @@
           <div id="debtList"></div>
         </div>
         <div class="panel">
-          <div class="panel-head"><h2><svg class="icon"><use href="#i-wallet"/></svg>Cobrado por cuenta</h2></div>
-          <div class="panel-body"><div class="hbars" id="accountChart"></div></div>
+          <div class="panel-head">
+            <h2 class="clickable" data-action="show-accounts" title="Ver el detalle de cuentas"><svg class="icon"><use href="#i-wallet"/></svg>Saldo por cuenta</h2>
+            <button class="link-btn" type="button" data-action="show-accounts">Ver detalle →</button>
+          </div>
+          <div class="panel-body"><div class="mini-accounts" id="accountChart"></div></div>
+          <div class="accounts-total" id="accountsTotal"></div>
         </div>
       </div>
       <div class="grid-2" style="margin-top:16px">
@@ -888,13 +903,20 @@
       return { paid, spent };
     }
 
+    function accountCard(a, paid, spent, delay = 0) {
+      const saldo = paid[a] - spent[a];
+      return `<div class="acard" style="animation-delay:${delay}ms"><span class="pill ${a.includes("MP") ? "mp" : "cash"}">${a}</span>
+        <div class="saldo ${saldo < 0 ? "neg" : ""}" data-saldo="${saldo}">${money.format(saldo)}</div>
+        <div class="line"><span>Cobrado</span><b>${money.format(paid[a])}</b></div>
+        <div class="line"><span>Gastos</span><b>${money.format(spent[a])}</b></div></div>`;
+    }
     function renderAccountChart(orders, expenses) {
-      const { paid } = accountTotals(orders, expenses);
-      const max = Math.max(...Object.values(paid), 1);
-      $("accountChart").innerHTML = ACCOUNTS.map(a => `<div class="hbar-row">
-        <div class="hbar-top"><span><span class="pill ${a.includes("MP") ? "mp" : "cash"}">${a}</span></span><span>${money.format(paid[a])}</span></div>
-        <div class="hbar-track"><div class="hbar-fill" data-pct="${(paid[a] / max * 100).toFixed(1)}" style="background:${ACCOUNT_COLOR[a]}"></div></div></div>`).join("");
-      animateBars($("accountChart"));
+      const { paid, spent } = accountTotals(orders, expenses);
+      $("accountChart").innerHTML = ACCOUNTS.map((a, i) => accountCard(a, paid, spent, i * 60)).join("");
+      $("accountChart").querySelectorAll("[data-saldo]").forEach(el => { el._value = 0; animateValue(el, Number(el.dataset.saldo), v => money.format(v)); });
+      const saldo = p => paid[`${p} EF`] + paid[`${p} MP`] - spent[`${p} EF`] - spent[`${p} MP`];
+      const total = ACCOUNTS.reduce((t, a) => t + paid[a] - spent[a], 0);
+      $("accountsTotal").innerHTML = `<span>MER <b>${money.format(saldo("MER"))}</b></span><span>MARIAN <b>${money.format(saldo("MARIAN"))}</b></span><span class="big">Total <b>${money.format(total)}</b></span>`;
     }
 
     function daysSince(iso) { return Math.max(0, Math.round((parseISO(todayISO()) - parseISO(iso)) / 86400000)); }
@@ -998,13 +1020,7 @@
 
     function renderAccounts(orders, expenses) {
       const { paid, spent } = accountTotals(orders, expenses);
-      $("accountCards").innerHTML = ACCOUNTS.map((a, i) => {
-        const saldo = paid[a] - spent[a];
-        return `<div class="acard" style="animation-delay:${i * 60}ms"><span class="pill ${a.includes("MP") ? "mp" : "cash"}">${a}</span>
-          <div class="saldo ${saldo < 0 ? "neg" : ""}">${money.format(saldo)}</div>
-          <div class="line"><span>Cobrado</span><b>${money.format(paid[a])}</b></div>
-          <div class="line"><span>Gastos</span><b>${money.format(spent[a])}</b></div></div>`;
-      }).join("");
+      $("accountCards").innerHTML = ACCOUNTS.map((a, i) => accountCard(a, paid, spent, i * 60)).join("");
       $("peopleBody").innerHTML = ["MER", "MARIAN"].map(p => {
         const ef = paid[`${p} EF`], mp = paid[`${p} MP`], g = spent[`${p} EF`] + spent[`${p} MP`];
         return `<tr><td><div style="display:flex;gap:10px;align-items:center"><div class="avatar">${p[0]}</div><strong>${p}</strong></div></td>
@@ -1408,6 +1424,7 @@
         case "export-expenses": exportCsv("expenses"); break;
         case "backup": downloadBackup(); break;
         case "logout": logout(); break;
+        case "show-accounts": setTab("cuentas"); window.scrollTo({ top: 0, behavior: "smooth" }); break;
         case "debt-sort": ui.debtSort = target.dataset.sort; render(); break;
         case "show-debts":
           ui.pendingOnly = true; ui.status = "";
