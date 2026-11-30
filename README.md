@@ -1,84 +1,51 @@
 # MerMarKids Ventas
 
-App web simple para cargar pedidos y gastos de MerMarKids en una sola pantalla.
+App web para cargar pedidos y gastos de MerMarKids, con panel de resumen, tablero por etapas y acceso con clave.
 
 El archivo principal de la app es `index.html` y los datos se guardan en SQLite mediante `server.py`.
 
 ## Funciones
 
-- Alta de pedidos con fecha del dia.
-- Calculo automatico de total, seña y resta a abonar.
-- Busqueda y modificacion de pedidos por numero de orden.
-- Estado del pedido: `GRAFICA`, `ENTREGA`, `PENDIENTE DE ENTREGA`, `EN PAÑO`.
-- Cuentas disponibles: `MARIAN MP`, `MARIAN EF`, `MER MP`, `MER EF`.
-- Alta de gastos con efectivo, Mercado Pago y cuenta responsable.
-- Resumen de ventas, señas/cobros, resta a cobrar, gastos y caja.
-- Exportacion de pedidos y gastos a CSV.
-- Buscador y filtros en las tablas de pedidos (cliente, producto, orden, estado, pago) y gastos (concepto, cuenta), con totales al pie.
-- Historial de pagos de cada pedido al editarlo, con opcion de quitar un pago cargado por error.
-- Comprobante de pedido descargable en texto.
-
-## Nuevo diseño
-
-- Secciones: Inicio, Pedidos, Gastos y Cuentas (en celular, barra inferior y boton "+").
-- Inicio con metricas animadas, filtro por periodo, grafico de los ultimos 6 meses, pedidos por estado, lista de "Por cobrar" y ultimos movimientos.
-- Pedidos en Tablero (arrastrar para cambiar estado), Tarjetas o Tabla.
-- Formularios en panel lateral, boton "Cobrar" directo, acceso a WhatsApp del cliente.
-- Modo oscuro y atajos de teclado: N (nuevo pedido), G (nuevo gasto), / (buscar), Esc (cerrar).
-
-## Novedades de esta version
-
-- La fecha del dia se toma en hora local (antes, despues de las 21 hs, se cargaba la fecha del dia siguiente).
-- Validaciones claras en pantalla y en el servidor (sin errores silenciosos).
-- Proteccion contra doble guardado al hacer varios clics.
-- El servidor solo publica `index.html` y `assets/` (ya no expone `server.py` ni otros archivos).
-- Conexiones a la base cerradas correctamente y modo WAL para varios usuarios a la vez.
-- Endpoint `/health` y chequeo de salud en Docker.
-- CSV con fechas `dd/mm/aaaa` y decimales con coma para abrir bien en Excel.
-
-La base de datos es la misma: no hace falta migrar nada, los datos actuales se conservan.
-
-Los datos se guardan en una base SQLite dentro del volumen Docker `mermarkids_data`, asi todos los navegadores ven la misma informacion.
+- **Panel**: indicadores animados (pedidos, total vendido, cobrado, resta cobrar, gastos, caja, ganancia estimada y ticket promedio), ventas por semana, pedidos por estado, saldos pendientes y cobrado por cuenta.
+- **Pedidos**: tabla con barra de cobro, estado con color y acciones rapidas (WhatsApp, comprobante, editar, borrar). En el celular se ve como tarjetas.
+- **Tablero**: columnas por etapa (`GRAFICA`, `EN PAÑO`, `PENDIENTE DE ENTREGA`, `ENTREGA`). Se arrastra cada pedido para cambiarlo de etapa.
+- **Gastos** y **Cuentas** (`MARIAN MP`, `MARIAN EF`, `MER MP`, `MER EF`) con saldo por cuenta y por persona.
+- Buscador general (cliente, producto, orden o telefono; atajo `/`) y filtros por mes, estado y "con saldo". Los totales respetan los filtros.
+- Alta y edicion en panel lateral, con historial de cobros del pedido.
+- Boton de WhatsApp con mensaje armado segun la etapa y el saldo.
+- Comprobante con logo listo para imprimir o guardar como PDF.
+- Avisos flotantes, borrado con opcion "Deshacer" y validacion de datos.
+- Exportacion de pedidos y gastos a CSV (respeta los filtros) y descarga de respaldo completo.
 
 ## Ejecutar con Docker
 
 ```bash
-docker compose up -d --build
+APP_PASSWORD=tu-clave docker compose up -d --build
 ```
 
-Luego abrir:
+Luego abrir `http://localhost:8015`.
 
-```text
-http://localhost:8015
-```
+Variables disponibles:
 
-Para cambiar el puerto:
-
-```bash
-APP_PORT=8090 docker compose up -d --build
-```
+| Variable | Para que sirve | Valor por defecto |
+|---|---|---|
+| `APP_PASSWORD` | Clave para entrar. Si queda vacia, la app queda abierta y muestra un aviso. | vacia |
+| `APP_PORT` | Puerto expuesto | `8015` |
+| `TZ_OFFSET_HOURS` | Diferencia horaria para calcular la fecha del dia | `-3` (Argentina) |
+| `BACKUP_KEEP` | Respaldos diarios automaticos que se conservan | `14` |
 
 ## Portainer
 
 1. Subir este proyecto a GitHub.
-2. Entrar a Portainer.
-3. Ir a `Stacks`.
-4. Crear un stack nuevo.
-5. Elegir `Repository`.
-6. Pegar la URL del repo de GitHub.
-7. Usar `docker-compose.yml` como compose path.
-8. Deploy the stack.
+2. En Portainer ir a `Stacks` y actualizar el stack (o crear uno nuevo eligiendo `Repository`).
+3. Usar `docker-compose.yml` como compose path.
+4. En **Environment variables** agregar `APP_PASSWORD` con la clave elegida.
+5. Deploy / Update the stack (marcar "Re-pull image and redeploy" si aparece).
 
-Por defecto la app queda expuesta en el puerto `8015`.
+## Persistencia y respaldos
 
-Si Portainer muestra un error tipo `"/app": not found`, el repo todavia tiene una version vieja del `Dockerfile` o no se subio el archivo `index.html` a la raiz.
+Los datos viven en el volumen `mermarkids_data`. No lo borres desde Portainer si queres conservar pedidos y gastos.
 
-## Persistencia
-
-El compose crea este volumen:
-
-```text
-mermarkids_data
-```
-
-No lo borres desde Portainer si queres conservar pedidos y gastos.
+- Todos los dias se guarda un respaldo automatico en `/data/backups` (dentro del mismo volumen).
+- Desde el menu `···` > **Descargar respaldo completo** se baja una copia de la base para guardarla fuera del servidor.
+- Para restaurar un respaldo, reemplazar `/data/mermarkids.sqlite3` por el archivo descargado y reiniciar el contenedor.

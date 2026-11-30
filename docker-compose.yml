@@ -5,6 +5,13 @@ services:
     restart: unless-stopped
     ports:
       - "${APP_PORT:-8015}:80"
+    environment:
+      # Clave para entrar a la app. Configurala en Portainer (Stack > Environment variables).
+      - APP_PASSWORD=${APP_PASSWORD:-}
+      # Zona horaria de Argentina (UTC-3) para que la fecha del dia sea la correcta.
+      - TZ_OFFSET_HOURS=${TZ_OFFSET_HOURS:--3}
+      # Cantidad de respaldos diarios automaticos que se conservan.
+      - BACKUP_KEEP=${BACKUP_KEEP:-14}
     volumes:
       - mermarkids_data:/data
 
